@@ -28,21 +28,21 @@ license. See [PM4Py Licensing](https://processintelligence.solutions/pm4py#licen
 
 ## Optional dependencies
 
-The default installation covers mainstream usage. Additional integrations are grouped by feature in `pyproject.toml`:
+Install extras for the features you need, for example with `python -m pip install "pm4py[ocel,polars]"`.
 
-| Extra           | Installs                                      |
-|-----------------|-----------------------------------------------|
-| `calendars`     | workalendar                                   |
-| `connectors`    | requests                                      |
-| `llm`           | openai, requests                              |
-| `ml`            | pyemd, scikit-learn                           |
-| `ocel`          | jsonschema, pyarrow                           |
-| `polars`        | polars (dataframe support)                    |
-| `solvers`       | cvxopt                                        |
-| `visualization` | pyvis                                         |
-| `windows`       | pygetwindow, pynput, pywin32 (Windows only)   |
-
-The `stable` extra pins the exact dependency versions validated by the project and used in CI.
+| Extra           | Installs                                    | Use                                                  |
+|-----------------|---------------------------------------------|------------------------------------------------------|
+| `calendars`     | workalendar                                 | Business-hour calculations with holiday calendars    |
+| `connectors`    | requests                                    | Reading remote logs and importing GitHub events      |
+| `drift`         | hdbscan, river                              | ADWIN drift detection and process version clustering |
+| `llm`           | openai, requests                            | Querying language model APIs                         |
+| `ml`            | pyemd, scikit-learn                         | Trace clustering and classification                  |
+| `ocel`          | jsonschema, pyarrow                         | OCEL JSON validation and Parquet import and export   |
+| `polars`        | polars                                      | Process mining with Polars DataFrames                |
+| `visualization` | pyvis                                       | Interactive social network graphs                    |
+| `windows`       | pygetwindow, pynput, pywin32 (Windows only) | Outlook, Windows event logs, and desktop capture     |
+| `all`           | All feature extras above                    | Install the feature integrations together            |
+| `stable`        | Pinned core and transitive dependencies     | Reproduce the dependency versions used in CI         |
 
 ### Polars
 
@@ -51,9 +51,11 @@ queries run on the streaming engine (the default in Polars 2.0).
 
 ### PuLP
 
-SciPy is the default LP solver; PuLP is optional. If PuLP is installed, PM4Py selects the matching backend for
-PuLP 3.x or 4.x. PuLP 4 requires CBC to be installed separately, either with `python -m pip install "pulp[cbc]"` or by
-putting `cbc` on your `PATH`.
+SciPy is the default linear programming solver. Algorithms such as Petri net soundness checks can use PuLP for linear
+and integer programming. Install PuLP separately from the PM4Py extras. PM4Py selects the matching backend for
+PuLP 3.x or 4.x. PuLP 4 requires Python 3.12 or newer and the CBC solver. Install both with
+`python -m pip install "pulp[cbc]>=4,<5"`. You can omit `[cbc]` if `cbc` is already on your `PATH`.
+For PuLP 3.x, run `python -m pip install "pulp>=3,<4"`.
 
 ## Release notes
 
