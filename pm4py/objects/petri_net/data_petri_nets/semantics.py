@@ -1,31 +1,40 @@
-'''
-PM4Py – A Process Mining Library for Python
-Copyright (C) 2026 Process Intelligence Solutions GmbH
-
-This program is free software: you can redistribute it and/or modify
-it under the terms of the GNU Affero General Public License as
-published by the Free Software Foundation, either version 3 of the
-License, or any later version.
-
-This program is distributed in the hope that it will be useful,
-but WITHOUT ANY WARRANTY; without even the implied warranty of
-MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
-GNU Affero General Public License for more details.
-
-You should have received a copy of the GNU Affero General Public License
-along with this program.  If not, see this software project's root or
-visit <https://www.gnu.org/licenses/>.
-
-Website: https://processintelligence.solutions
-Contact: info@processintelligence.solutions
-'''
+import ast
 import copy
+
 from pm4py.objects.petri_net import properties as petri_properties
 from pm4py.objects.petri_net.sem_interface import Semantics
-import re
 
 
-security_pattern = re.compile(r"[.]|\\x[0-9a-fA-F]+")
+_ALLOWED_GUARD_NODES = (
+    ast.Expression,
+    ast.Name,
+    ast.Load,
+    ast.Constant,
+    ast.BoolOp,
+    ast.And,
+    ast.Or,
+    ast.UnaryOp,
+    ast.Not,
+    ast.UAdd,
+    ast.USub,
+    ast.Compare,
+    ast.Eq,
+    ast.NotEq,
+    ast.Lt,
+    ast.LtE,
+    ast.Gt,
+    ast.GtE,
+    ast.Is,
+    ast.IsNot,
+    ast.In,
+    ast.NotIn,
+    ast.BinOp,
+    ast.Add,
+    ast.Sub,
+    ast.Mult,
+    ast.Div,
+    ast.Mod,
+)
 
 
 class DataPetriNetSemantics(Semantics):
@@ -102,6 +111,27 @@ class DataPetriNetSemantics(Semantics):
         return enabled_transitions(pn, m, e)
 
 
+def _parse_guard(guard):
+    if not isinstance(guard, str):
+        return None
+
+    guard = (
+        guard.replace("&&", " and ")
+        .replace("||", " or ")
+        .replace("true", "True")
+        .replace("false", "False")
+        .strip()
+    )
+    try:
+        tree = ast.parse(guard, mode="eval")
+    except (SyntaxError, ValueError, RecursionError):
+        return None
+
+    if all(isinstance(node, _ALLOWED_GUARD_NODES) for node in ast.walk(tree)):
+        return tree
+    return None
+
+
 def check_guard_safety(guard):
     """
     Checks the security of a guard before evaluating that
@@ -116,7 +146,7 @@ def check_guard_safety(guard):
     safety
         True if the guard is safe to execute, False otherwise
     """
-    return not security_pattern.search(guard)
+    return _parse_guard(guard) is not None
 
 
 def evaluate_guard(guard, read_variables, data):
@@ -135,23 +165,16 @@ def evaluate_guard(guard, read_variables, data):
     boolean
         Boolean value
     """
-    guard = (
-        guard.replace("&&", " and ")
-        .replace("||", " or ")
-        .replace("true", "True")
-        .replace("false", "False")
-    )
     try:
-        dct = {}
-        for k in read_variables:
-            dct[k] = None
-        for k, v in data.items():
-            dct[k] = v
-        if check_guard_safety(guard):
-            ret = eval(guard, dct)
-            return ret
-        return False
-    except BaseException:
+        tree = _parse_guard(guard)
+        if tree is None:
+            return False
+
+        variables = dict.fromkeys(read_variables)
+        variables.update(data.items())
+        code = compile(tree, "<data Petri net guard>", "eval")
+        return eval(code, {"__builtins__": {}}, variables)
+    except Exception:
         # the guard could not be evaluated (for example, given missing data)
         return False
 

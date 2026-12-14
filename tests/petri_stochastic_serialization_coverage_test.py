@@ -8,6 +8,8 @@ import numpy as np
 
 from pm4py.objects.log.obj import Event, EventLog, Trace
 from pm4py.objects.petri_net import properties
+from pm4py.objects.petri_net.data_petri_nets import semantics as data_semantics
+from pm4py.objects.petri_net.data_petri_nets.data_marking import DataMarking
 from pm4py.objects.petri_net.exporter.variants import pnml as pnml_exporter
 from pm4py.objects.petri_net.importer.variants import pnml as pnml_importer
 from pm4py.objects.petri_net.obj import Marking, PetriNet, ResetInhibitorNet
@@ -173,6 +175,33 @@ class PetriStochasticSerializationCoverageTest(unittest.TestCase):
             {pnml_importer.Parameters.AUTO_GUESS_FINAL_MARKING: False},
         )
         self.assertIsNone(no_guess[2])
+
+    def test_imported_guard_with_function_call_is_not_evaluated(self):
+        pnml = b"""<pnml><net id="data"><page id="page">
+            <place id="p0"><initialMarking><text>1</text></initialMarking></place>
+            <place id="p1"/>
+            <transition id="t" guard="abs(amount) &gt; 0"/>
+            <arc id="a0" source="p0" target="t"/>
+            <arc id="a1" source="t" target="p1"/>
+        </page></net></pnml>"""
+        net, initial, _ = pnml_importer.import_net_from_string(pnml)
+        with mock.patch.object(data_semantics, "eval", create=True) as evaluate:
+            data_semantics.enabled_transitions(
+                net, DataMarking(initial), {"amount": 2}
+            )
+        evaluate.assert_not_called()
+
+    def test_data_guard_supports_decimal_arithmetic_and_boolean_operators(self):
+        guard = "amount + 0.5 > 10 && (true || false) && missing is None"
+        self.assertTrue(data_semantics.check_guard_safety(guard))
+        self.assertTrue(data_semantics.evaluate_guard(guard, ["missing"], {"amount": 10}))
+        self.assertFalse(data_semantics.evaluate_guard(guard, ["missing"], {"amount": 9}))
+
+    def test_data_guard_rejects_unsupported_syntax(self):
+        for guard in ("amount.real", "amounts[0]", "amount >"):
+            with self.subTest(guard=guard):
+                self.assertFalse(data_semantics.check_guard_safety(guard))
+                self.assertFalse(data_semantics.evaluate_guard(guard, [], {}))
 
     def test_workflow_soundness_positive_negative_and_structural_conditions(self):
         net, initial, final, places, _ = self._series_net()
