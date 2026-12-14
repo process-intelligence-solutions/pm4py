@@ -1,24 +1,5 @@
-'''
-PM4Py – A Process Mining Library for Python
-Copyright (C) 2026 Process Intelligence Solutions GmbH
+import importlib.util
 
-This program is free software: you can redistribute it and/or modify
-it under the terms of the GNU Affero General Public License as
-published by the Free Software Foundation, either version 3 of the
-License, or any later version.
-
-This program is distributed in the hope that it will be useful,
-but WITHOUT ANY WARRANTY; without even the implied warranty of
-MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
-GNU Affero General Public License for more details.
-
-You should have received a copy of the GNU Affero General Public License
-along with this program.  If not, see this software project's root or
-visit <https://www.gnu.org/licenses/>.
-
-Website: https://processintelligence.solutions
-Contact: info@processintelligence.solutions
-'''
 from pm4py.util import constants as pm4_constants
 
 if pm4_constants.ENABLE_INTERNAL_IMPORTS:
@@ -26,7 +7,6 @@ if pm4_constants.ENABLE_INTERNAL_IMPORTS:
         analysis,
         clustering,
         comparison,
-        concept_drift,
         conformance,
         connectors,
         discovery,
@@ -39,3 +19,6 @@ if pm4_constants.ENABLE_INTERNAL_IMPORTS:
         simulation,
         transformation,
     )
+
+    if importlib.util.find_spec("scipy"):
+        from pm4py.algo import concept_drift
