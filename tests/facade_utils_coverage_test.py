@@ -200,6 +200,38 @@ class FacadeUtilsCoverageTest(unittest.TestCase):
         self.assertEqual(1, len(pm4py.sample_events(pm4py.convert_to_event_stream(df), 1)))
         self.assertEqual(1, len(pm4py.sample_events(df, 1)))
 
+    def test_discover_declare_with_custom_timestamp(self):
+        raw = pd.DataFrame(
+            {
+                "Case ID": ["2", "1", "2", "1"],
+                "Activity": ["B", "B", "A", "A"],
+                "Complete Timestamp": pd.to_datetime(
+                    ["2020-01-02", "2020-01-02", "2020-01-01", "2020-01-01"]
+                ),
+            }
+        )
+        model = pm4py.discover_declare(
+            raw,
+            allowed_templates={"init"},
+            activity_key="Activity",
+            case_id_key="Case ID",
+            timestamp_key="Complete Timestamp",
+        )
+        self.assertEqual({"init": {"A": {"support": 2, "confidence": 2}}}, model)
+
+        raw["time:timestamp"] = raw["Complete Timestamp"].array[::-1]
+        formatted = pm4py.format_dataframe(
+            raw, case_id="Case ID", activity_key="Activity"
+        )
+        default_model = pm4py.discover_declare(formatted, allowed_templates={"init"})
+        self.assertEqual({"init": {"B": {"support": 2, "confidence": 2}}}, default_model)
+        self.assertEqual(
+            model,
+            pm4py.discover_declare(
+                formatted, allowed_templates={"init"}, timestamp_key="Complete Timestamp"
+            ),
+        )
+
     @unittest.skipUnless(
         importlib.util.find_spec("polars"), "polars is not installed"
     )
