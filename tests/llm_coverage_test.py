@@ -174,7 +174,21 @@ class LlmCoverageTest(unittest.TestCase):
                     },
                 )
             self.assertEqual("google answer", answer)
-            self.assertIn("model:generateContent", request.call_args.args[0])
+            self.assertEqual(
+                "https://generativelanguage.googleapis.com/v1beta/models/model:generateContent",
+                request.call_args.args[0],
+            )
+            request_arguments = request.call_args.kwargs
+            self.assertEqual("key", request_arguments["headers"]["x-goog-api-key"])
+            self.assertEqual(
+                {
+                    "inlineData": {
+                        "mimeType": "image/jpeg",
+                        "data": google.encode_image(image.name),
+                    }
+                },
+                request_arguments["json"]["contents"][0]["parts"][1],
+            )
 
             with self._mock_requests_post(
                 _Response({"error": {"message": "google bad"}})
@@ -210,6 +224,71 @@ class LlmCoverageTest(unittest.TestCase):
             ):
                 with self.assertRaisesRegex(Exception, "anthropic bad"):
                     anthropic.apply("prompt")
+
+    def test_google_query_uses_default_model_and_reads_answer_text(self):
+        response = _Response(
+            {
+                "candidates": [
+                    {
+                        "content": {
+                            "parts": [
+                                {"text": "Thought summary", "thought": True},
+                                {"text": "First. "},
+                                {"text": "Second.", "thoughtSignature": "signature"},
+                            ]
+                        }
+                    },
+                    {"content": {"parts": [{"text": "Alternative answer"}]}},
+                ]
+            }
+        )
+        generation_config = {
+            "maxOutputTokens": 4096,
+            "thinkingConfig": {"thinkingLevel": "LOW", "includeThoughts": True},
+        }
+        with (
+            mock.patch.object(google.constants, "GOOGLE_API_KEY", "configured-key"),
+            self._mock_requests_post(response) as request,
+        ):
+            answer = llm.google_query(
+                "prompt", extra_payload={"generationConfig": generation_config}
+            )
+        self.assertEqual("First. Second.", answer)
+        self.assertEqual(
+            "https://generativelanguage.googleapis.com/v1beta/models/"
+            f"{google.constants.GOOGLE_DEFAULT_MODEL}:generateContent",
+            request.call_args.args[0],
+        )
+        request_arguments = request.call_args.kwargs
+        self.assertEqual(
+            "configured-key", request_arguments["headers"]["x-goog-api-key"]
+        )
+        self.assertEqual(
+            {
+                "contents": [{"parts": [{"text": "prompt"}]}],
+                "generationConfig": generation_config,
+            },
+            request_arguments["json"],
+        )
+
+    def test_google_reports_missing_answer_with_api_reason(self):
+        cases = (
+            ({"promptFeedback": {"blockReason": "SAFETY"}}, "SAFETY"),
+            ({"candidates": [{"finishReason": "MAX_TOKENS"}]}, "MAX_TOKENS"),
+        )
+        for payload, reason in cases:
+            with self.subTest(reason=reason), self._mock_requests_post(_Response(payload)):
+                with self.assertRaisesRegex(ValueError, reason):
+                    llm.google_query("prompt", api_key="key")
+
+    def test_google_requires_an_api_key_before_request(self):
+        with (
+            mock.patch.object(google.constants, "GOOGLE_API_KEY", None),
+            self._mock_requests_post(_Response({})) as request,
+        ):
+            with self.assertRaisesRegex(ValueError, "PM4PY_GOOGLE_API_KEY"):
+                llm.google_query("prompt")
+        request.assert_not_called()
 
     def test_anthropic_sonnet_adaptive_thinking_and_text_blocks(self):
         response = _Response(

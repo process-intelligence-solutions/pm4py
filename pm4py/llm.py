@@ -66,17 +66,21 @@ def google_query(
     Executes the provided prompt, obtaining the answer from the Google APIs.
 
     :param prompt: prompt that should be executed
-    :param api_key: API key
-    :param model: (Optional) Google model. Defaults to ``gemini-2.5-flash``.
+    :param api_key: (Optional) Gemini API key. Defaults to the value of
+        ``PM4PY_GOOGLE_API_KEY``.
+    :param model: (Optional) Google model. Defaults to ``gemini-helium``.
         Set ``PM4PY_GOOGLE_DEFAULT_MODEL`` to override it.
-    :param extra_payload: (Optional) Additional payload fields merged into the request body.
+    :param extra_payload: (Optional) Additional Gemini API request fields. For
+        Gemini Helium, set ``generationConfig.thinkingConfig.thinkingLevel``
+        to control reasoning effort and ``generationConfig.maxOutputTokens``
+        to cap output.
     :rtype: ``str``
 
     .. code-block:: python3
 
         import pm4py
 
-        resp = pm4py.llm.google_query('what is the result of 3+3?', api_key="sk-382393")
+        resp = pm4py.llm.google_query("What is the result of 3+3?")
         print(resp)
     """
     parameters = copy(kwargs) if kwargs is not None else {}

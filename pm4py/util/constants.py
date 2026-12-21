@@ -187,7 +187,7 @@ ANTHROPIC_DEFAULT_MODEL = get_param_from_env(
     "PM4PY_ANTHROPIC_DEFAULT_MODEL", "claude-sonnet-5-5"
 )
 GOOGLE_DEFAULT_MODEL = get_param_from_env(
-    "PM4PY_GOOGLE_DEFAULT_MODEL", "gemini-2.5-flash"
+    "PM4PY_GOOGLE_DEFAULT_MODEL", "gemini-helium"
 )
 OPENAI_DEFAULT_STT_MODEL = get_param_from_env(
     "PM4PY_OPENAI_DEFAULT_STT_MODEL", "whisper-1"
