@@ -75,6 +75,7 @@ def apply(prompt: str, parameters: Optional[Dict[Any, Any]] = None) -> str:
         parameters,
         constants.ANTHROPIC_DEFAULT_MODEL,
     )
+    model = (extra_payload or {}).get("model", model)
 
     headers = {
         "content-type": "application/json",
@@ -94,10 +95,12 @@ def apply(prompt: str, parameters: Optional[Dict[Any, Any]] = None) -> str:
 
     if thinking_tokens is not None:
         thinking_tokens = min(thinking_tokens, 65536)
-        headers["anthropic-beta"] = "output-128k-2025-02-19"
-        payload["max_tokens"] = payload["max_tokens"] + thinking_tokens
-        payload["max_tokens"] = min(payload["max_tokens"], 128000)
-        payload["thinking"] = {"type": "enabled", "budget_tokens": thinking_tokens}
+        payload["max_tokens"] = min(max_tokens + thinking_tokens, 128000)
+        if model == "claude-sonnet-5-5":
+            payload["thinking"] = {"type": "adaptive"}
+        else:
+            headers["anthropic-beta"] = "output-128k-2025-02-19"
+            payload["thinking"] = {"type": "enabled", "budget_tokens": thinking_tokens}
 
     if image_path is not None:
         image_format = os.path.splitext(image_path)[1][1:].lower()
@@ -126,4 +129,13 @@ def apply(prompt: str, parameters: Optional[Dict[Any, Any]] = None) -> str:
         # raise an exception when the request fails, with the provided message
         raise Exception(response["error"]["message"])
 
-    return response["content"][-1]["text"]
+    text_parts = [
+        block["text"]
+        for block in response.get("content", [])
+        if block.get("type", "text") == "text" and "text" in block
+    ]
+    if text_parts:
+        return "".join(text_parts)
+
+    reason = response.get("stop_reason") or "unknown stop reason"
+    raise ValueError(f"Anthropic Messages API returned no text: {reason}")

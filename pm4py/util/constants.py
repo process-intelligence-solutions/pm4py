@@ -200,16 +200,16 @@ OPENAI_API_URL = get_param_from_env(
     "PM4PY_OPENAI_API_URL", "https://api.openai.com/v1/"
 )
 OPENAI_DEFAULT_MODEL = get_param_from_env(
-    "PM4PY_OPENAI_DEFAULT_MODEL", "gpt-4.1"
+    "PM4PY_OPENAI_DEFAULT_MODEL", "gpt-6.2-sol"
 )
 OPENAI_DEFAULT_VISION_MODEL = get_param_from_env(
-    "PM4PY_OPENAI_DEFAULT_VISION_MODEL", "gpt-5"
+    "PM4PY_OPENAI_DEFAULT_VISION_MODEL", "gpt-6.2-sol"
 )
 ANTHROPIC_DEFAULT_MODEL = get_param_from_env(
-    "PM4PY_ANTHROPIC_DEFAULT_MODEL", "claude-sonnet-4-20250514"
+    "PM4PY_ANTHROPIC_DEFAULT_MODEL", "claude-sonnet-5-5"
 )
 GOOGLE_DEFAULT_MODEL = get_param_from_env(
-    "PM4PY_GOOGLE_DEFAULT_MODEL", "gemini-2.5-flash"
+    "PM4PY_GOOGLE_DEFAULT_MODEL", "gemini-helium"
 )
 OPENAI_DEFAULT_STT_MODEL = get_param_from_env(
     "PM4PY_OPENAI_DEFAULT_STT_MODEL", "whisper-1"

@@ -45,17 +45,20 @@ def openai_query(
 
     :param prompt: The prompt to be executed.
     :param api_key: (Optional) OpenAI API key.
-    :param openai_model: (Optional) OpenAI model to be used (default: "gpt-3.5-turbo").
+    :param openai_model: (Optional) OpenAI model. Defaults to ``gpt-6.2-sol``
+        for text and image inputs. Set ``PM4PY_OPENAI_DEFAULT_MODEL`` for text
+        or ``PM4PY_OPENAI_DEFAULT_VISION_MODEL`` for image inputs to override it.
     :param api_url: (Optional) OpenAI API URL.
     :param extra_payload: (Optional) Additional payload fields merged into the request body.
-    :param \**kwargs: Additional parameters to pass to the OpenAI API.
+    :param \**kwargs: Additional parameters such as ``max_tokens``, which limits
+        the total number of generated tokens, including reasoning tokens.
     :return: The response from the OpenAI API as a string.
 
     .. code-block:: python3
 
         import pm4py
 
-        resp = pm4py.llm.openai_query('What is the result of 3+3?', api_key="sk-382393", openai_model="gpt-3.5-turbo")
+        resp = pm4py.llm.openai_query('What is the result of 3+3?', api_key="sk-382393")
         print(resp)
     """
     parameters = copy(kwargs) if kwargs is not None else {}
@@ -84,16 +87,21 @@ def google_query(
     Executes the provided prompt, obtaining the answer from the Google APIs.
 
     :param prompt: prompt that should be executed
-    :param api_key: API key
-    :param model: Model to be used (default: gemini-1.5-flash-002)
-    :param extra_payload: (Optional) Additional payload fields merged into the request body.
+    :param api_key: (Optional) Gemini API key. Defaults to the value of
+        ``PM4PY_GOOGLE_API_KEY``.
+    :param model: (Optional) Google model. Defaults to ``gemini-helium``.
+        Set ``PM4PY_GOOGLE_DEFAULT_MODEL`` to override it.
+    :param extra_payload: (Optional) Additional Gemini API request fields. For
+        Gemini Helium, set ``generationConfig.thinkingConfig.thinkingLevel``
+        to control reasoning effort and ``generationConfig.maxOutputTokens``
+        to cap output.
     :rtype: ``str``
 
     .. code-block:: python3
 
         import pm4py
 
-        resp = pm4py.llm.google_query('what is the result of 3+3?', api_key="sk-382393", model="gemini-1.5-flash-002")
+        resp = pm4py.llm.google_query("What is the result of 3+3?")
         print(resp)
     """
     parameters = copy(kwargs) if kwargs is not None else {}
@@ -117,19 +125,25 @@ def anthropic_query(
     **kwargs
 ) -> str:
     """
-    Executes the provided prompt, obtaining the answer from the Google APIs.
+    Executes the provided prompt, obtaining the answer from the Anthropic API.
 
     :param prompt: prompt that should be executed
     :param api_key: API key
-    :param model: Model to be used (default: claude-3-5-sonnet-20241022)
+    :param model: (Optional) Anthropic model. Defaults to ``claude-sonnet-5-5``.
+        Set ``PM4PY_ANTHROPIC_DEFAULT_MODEL`` to override it.
     :param extra_payload: (Optional) Additional payload fields merged into the request body.
     :rtype: ``str``
+
+    Claude Sonnet 5.5 uses adaptive thinking. Set ``output_config.effort`` in
+    ``extra_payload`` to control its reasoning effort. The legacy
+    ``thinking_tokens`` option adds to the total token limit for this model.
+    Fixed thinking budgets require a model that supports manual thinking.
 
     .. code-block:: python3
 
         import pm4py
 
-        resp = pm4py.llm.anthropic_query('what is the result of 3+3?', api_key="sk-382393", model="claude-3-5-sonnet-20241022")
+        resp = pm4py.llm.anthropic_query('what is the result of 3+3?', api_key="sk-382393")
         print(resp)
     """
     parameters = copy(kwargs) if kwargs is not None else {}

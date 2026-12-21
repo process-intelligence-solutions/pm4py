@@ -21,6 +21,7 @@ Contact: info@processintelligence.solutions
 '''
 import heapq
 import sys
+from collections import deque
 from copy import copy
 from typing import List, Tuple
 
@@ -496,9 +497,10 @@ class TweakedSearchTuple:
 
 
 def get_visible_transitions_eventually_enabled_by_marking(net, marking):
-    """
-    Get visible transitions eventually enabled by marking (passing possibly
-    through hidden transitions)
+    """Return visible transitions enabled after zero or more hidden firings.
+
+    The search requires finitely many markings reachable through hidden
+    transitions from the given marking.
 
     Parameters
     ----------
@@ -508,42 +510,25 @@ def get_visible_transitions_eventually_enabled_by_marking(net, marking):
         Current marking
 
     """
-    all_enabled_transitions = sorted(
-        list(semantics.enabled_transitions(net, marking)),
-        key=lambda x: (str(x.name), id(x)),
-    )
-    initial_all_enabled_transitions_marking_dictio = {}
-    all_enabled_transitions_marking_dictio = {}
-    for trans in all_enabled_transitions:
-        all_enabled_transitions_marking_dictio[trans] = marking
-        initial_all_enabled_transitions_marking_dictio[trans] = marking
     visible_transitions = set()
-    visited_transitions = set()
+    pending_markings = deque([marking])
+    visited_markings = {frozenset(marking.items())}
 
-    i = 0
-    while i < len(all_enabled_transitions):
-        t = all_enabled_transitions[i]
-        marking_copy = copy(all_enabled_transitions_marking_dictio[t])
+    while pending_markings:
+        current_marking = pending_markings.popleft()
+        for transition in semantics.enabled_transitions(net, current_marking):
+            if transition.label is not None:
+                visible_transitions.add(transition)
+                continue
 
-        if repr([t, marking_copy]) not in visited_transitions:
-            if t.label is not None:
-                visible_transitions.add(t)
-            else:
-                if semantics.is_enabled(t, net, marking_copy):
-                    new_marking = semantics.execute(t, net, marking_copy)
-                    new_enabled_transitions = sorted(
-                        list(semantics.enabled_transitions(net, new_marking)),
-                        key=lambda x: (str(x.name), id(x)),
-                    )
-                    for t2 in new_enabled_transitions:
-                        all_enabled_transitions.append(t2)
-                        all_enabled_transitions_marking_dictio[t2] = (
-                            new_marking
-                        )
-            visited_transitions.add(repr([t, marking_copy]))
-        i = i + 1
+            next_marking = semantics.execute(transition, net, current_marking)
+            marking_key = frozenset(next_marking.items())
+            if marking_key not in visited_markings:
+                visited_markings.add(marking_key)
+                pending_markings.append(next_marking)
 
     return visible_transitions
+
 
 def discountedEditDistance(s1, s2, exponent=2, modeled=True):
     '''
