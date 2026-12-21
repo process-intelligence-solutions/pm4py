@@ -29,7 +29,8 @@ def openai_query(
         or ``PM4PY_OPENAI_DEFAULT_VISION_MODEL`` for image inputs to override it.
     :param api_url: (Optional) OpenAI API URL.
     :param extra_payload: (Optional) Additional payload fields merged into the request body.
-    :param \**kwargs: Additional parameters to pass to the OpenAI API.
+    :param \**kwargs: Additional parameters such as ``max_tokens``, which limits
+        the total number of generated tokens, including reasoning tokens.
     :return: The response from the OpenAI API as a string.
 
     .. code-block:: python3
@@ -109,8 +110,9 @@ def anthropic_query(
     :rtype: ``str``
 
     Claude Sonnet 5.5 uses adaptive thinking. Set ``output_config.effort`` in
-    ``extra_payload`` to control its reasoning effort. Fixed ``thinking_tokens``
-    budgets require a model that supports manual thinking.
+    ``extra_payload`` to control its reasoning effort. The legacy
+    ``thinking_tokens`` option adds to the total token limit for this model.
+    Fixed thinking budgets require a model that supports manual thinking.
 
     .. code-block:: python3
 

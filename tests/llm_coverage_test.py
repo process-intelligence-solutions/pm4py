@@ -71,6 +71,7 @@ class LlmCoverageTest(unittest.TestCase):
             self.assertEqual("chat answer", answer)
             self.assertTrue(request.call_args.args[0].endswith("/chat/completions"))
             self.assertEqual(0, request.call_args.kwargs["json"]["temperature"])
+            self.assertEqual(10, request.call_args.kwargs["json"]["max_tokens"])
 
             responses = _Response({"output": [{"content": [{"text": "response answer"}]}]})
             with self._mock_requests_post(responses) as request:
@@ -80,10 +81,76 @@ class LlmCoverageTest(unittest.TestCase):
                 )
             self.assertEqual("response answer", answer)
             self.assertTrue(request.call_args.args[0].endswith("responses"))
+            self.assertNotIn("max_output_tokens", request.call_args.kwargs["json"])
 
             with self._mock_requests_post(_Response({"error": {"message": "bad"}})):
                 with self.assertRaisesRegex(Exception, "bad"):
                     openai.apply("prompt", parameters={"use_responses_api": True})
+
+    def test_openai_responses_token_limit_and_text_blocks(self):
+        response = _Response(
+            {"output": [
+                {"type": "reasoning", "summary": []},
+                {
+                    "type": "message",
+                    "content": [
+                        {"type": "output_text", "text": "First. "},
+                        {"type": "output_text", "text": "Second."},
+                    ],
+                },
+                {"type": "function_call", "name": "lookup"},
+            ]}
+        )
+        with tempfile.NamedTemporaryFile(suffix=".png") as image:
+            image.write(b"image-bytes")
+            image.flush()
+            with self._mock_requests_post(response) as request:
+                answer = llm.openai_query(
+                    "prompt",
+                    api_url="https://api.openai.com/v1/",
+                    openai_model="gpt-6.2-sol",
+                    image_path=image.name,
+                    max_tokens=32768,
+                )
+        self.assertEqual("First. Second.", answer)
+        payload = request.call_args.kwargs["json"]
+        self.assertEqual(32768, payload["max_output_tokens"])
+        self.assertNotIn("max_tokens", payload)
+        self.assertEqual("input_image", payload["input"][0]["content"][1]["type"])
+
+    def test_openai_sol_chat_completion_token_limit(self):
+        response = _Response({"choices": [{"message": {"content": "chat answer"}}]})
+        with self._mock_requests_post(response) as request:
+            answer = llm.openai_query(
+                "prompt",
+                api_url="https://api.openai.com/v1/",
+                openai_model="gpt-6.2-sol",
+                use_responses_api=False,
+                max_tokens=32768,
+            )
+        self.assertEqual("chat answer", answer)
+        payload = request.call_args.kwargs["json"]
+        self.assertEqual(32768, payload["max_completion_tokens"])
+        self.assertNotIn("max_tokens", payload)
+
+    def test_openai_reports_token_limit_without_text(self):
+        response = _Response(
+            {
+                "status": "incomplete",
+                "incomplete_details": {"reason": "max_output_tokens"},
+                "output": [{"type": "reasoning", "summary": []}],
+            }
+        )
+        with self._mock_requests_post(response):
+            with self.assertRaisesRegex(ValueError, "max_output_tokens"):
+                llm.openai_query("prompt", use_responses_api=True)
+
+        response = _Response(
+            {"choices": [{"finish_reason": "length", "message": {"content": None}}]}
+        )
+        with self._mock_requests_post(response):
+            with self.assertRaisesRegex(ValueError, "length"):
+                llm.openai_query("prompt", use_responses_api=False)
 
     def test_google_and_anthropic_connectors_with_images_and_errors(self):
         with tempfile.NamedTemporaryFile(suffix=".jpeg") as image:
@@ -132,6 +199,10 @@ class LlmCoverageTest(unittest.TestCase):
                 )
             self.assertEqual("anthropic answer", answer)
             self.assertEqual(128000, request.call_args.kwargs["json"]["max_tokens"])
+            self.assertEqual(
+                {"type": "enabled", "budget_tokens": 65536},
+                request.call_args.kwargs["json"]["thinking"],
+            )
             self.assertIn("anthropic-beta", request.call_args.kwargs["headers"])
 
             with self._mock_requests_post(
@@ -139,6 +210,44 @@ class LlmCoverageTest(unittest.TestCase):
             ):
                 with self.assertRaisesRegex(Exception, "anthropic bad"):
                     anthropic.apply("prompt")
+
+    def test_anthropic_sonnet_adaptive_thinking_and_text_blocks(self):
+        response = _Response(
+            {"content": [
+                {"type": "thinking", "thinking": ""},
+                {"type": "text", "text": "First. "},
+                {"type": "text", "text": "Second."},
+                {"type": "tool_use", "name": "lookup"},
+            ]}
+        )
+        with self._mock_requests_post(response) as request:
+            answer = llm.anthropic_query(
+                "prompt",
+                max_tokens=8192,
+                thinking_tokens=4096,
+                extra_payload={
+                    "model": "claude-sonnet-5-5",
+                    "output_config": {"effort": "low"},
+                },
+            )
+        self.assertEqual("First. Second.", answer)
+        request_arguments = request.call_args.kwargs
+        self.assertNotIn("anthropic-beta", request_arguments["headers"])
+        payload = request_arguments["json"]
+        self.assertEqual(12288, payload["max_tokens"])
+        self.assertEqual({"type": "adaptive"}, payload["thinking"])
+        self.assertEqual({"effort": "low"}, payload["output_config"])
+
+    def test_anthropic_reports_token_limit_without_text(self):
+        response = _Response(
+            {
+                "stop_reason": "max_tokens",
+                "content": [{"type": "thinking", "thinking": ""}],
+            }
+        )
+        with self._mock_requests_post(response):
+            with self.assertRaisesRegex(ValueError, "max_tokens"):
+                llm.anthropic_query("prompt", model="claude-sonnet-5-5")
 
     def test_public_query_wrappers_forward_parameters(self):
         with mock.patch.object(openai, "apply", return_value="openai") as call:

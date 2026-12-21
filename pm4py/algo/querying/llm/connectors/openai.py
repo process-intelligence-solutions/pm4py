@@ -1,4 +1,3 @@
-import sys
 from enum import Enum
 from pm4py.util import exec_utils
 from typing import Optional, Dict, Any
@@ -36,9 +35,6 @@ def apply(prompt: str, parameters: Optional[Dict[Any, Any]] = None) -> str:
     )
     api_url = exec_utils.get_param_value(Parameters.API_URL, parameters, None)
     simple_content_specification = image_path is None
-    max_tokens = exec_utils.get_param_value(
-        Parameters.MAX_TOKENS, parameters, None
-    )
     extra_payload = exec_utils.get_param_value(
         Parameters.EXTRA_PAYLOAD, parameters, {}
     )
@@ -49,7 +45,15 @@ def apply(prompt: str, parameters: Optional[Dict[Any, Any]] = None) -> str:
         if not api_url.endswith("/"):
             api_url += "/"
 
-    use_responses_api = exec_utils.get_param_value(Parameters.USE_RESPONSES_API, parameters, "api.openai" in api_url)
+    use_responses_api = exec_utils.get_param_value(
+        Parameters.USE_RESPONSES_API, parameters, "api.openai" in api_url
+    )
+    default_max_tokens = (
+        16384 if image_path is not None and not use_responses_api else None
+    )
+    max_tokens = exec_utils.get_param_value(
+        Parameters.MAX_TOKENS, parameters, default_max_tokens
+    )
 
     model = exec_utils.get_param_value(
         Parameters.OPENAI_MODEL,
@@ -60,6 +64,7 @@ def apply(prompt: str, parameters: Optional[Dict[Any, Any]] = None) -> str:
             else constants.OPENAI_DEFAULT_VISION_MODEL
         ),
     )
+    model = (extra_payload or {}).get("model", model)
 
     headers = {
         "Content-Type": "application/json",
@@ -82,9 +87,6 @@ def apply(prompt: str, parameters: Optional[Dict[Any, Any]] = None) -> str:
             )
 
     if image_path is not None:
-        max_tokens = exec_utils.get_param_value(
-            Parameters.MAX_TOKENS, parameters, 16384
-        )
         image_format = os.path.splitext(image_path)[1][1:].lower()
         base64_image = encode_image(image_path)
 
@@ -102,15 +104,18 @@ def apply(prompt: str, parameters: Optional[Dict[Any, Any]] = None) -> str:
                     },
                 }
             )
-            payload["max_tokens"] = max_tokens
-
-    if max_tokens is not None and not use_responses_api:
-        payload["max_tokens"] = max_tokens
 
     if use_responses_api:
         payload["input"] = messages
+        if max_tokens is not None:
+            payload["max_output_tokens"] = max_tokens
     else:
         payload["messages"] = messages
+        if max_tokens is not None or image_path is not None:
+            token_limit_field = (
+                "max_completion_tokens" if model == "gpt-6.2-sol" else "max_tokens"
+            )
+            payload[token_limit_field] = max_tokens
 
     if extra_payload:
         payload.update(extra_payload)
@@ -126,7 +131,20 @@ def apply(prompt: str, parameters: Optional[Dict[Any, Any]] = None) -> str:
             # raise an exception when the request fails, with the provided message
             raise Exception(response["error"]["message"])
 
-        return response["output"][-1]["content"][0]["text"]
+        text_parts = [
+            part["text"]
+            for item in response.get("output", [])
+            if item.get("type", "message") == "message"
+            for part in item.get("content", [])
+            if part.get("type", "output_text") == "output_text" and "text" in part
+        ]
+        if text_parts:
+            return "".join(text_parts)
+
+        reason = (response.get("incomplete_details") or {}).get("reason")
+        if reason:
+            raise ValueError(f"OpenAI Responses API returned no text: {reason}")
+        raise ValueError("OpenAI Responses API returned no text.")
     else:
         response = requests.post(
             api_url + "chat/completions", headers=headers, json=payload, timeout=20*60
@@ -136,4 +154,9 @@ def apply(prompt: str, parameters: Optional[Dict[Any, Any]] = None) -> str:
             # raise an exception when the request fails, with the provided message
             raise Exception(response["error"]["message"])
 
-        return response["choices"][0]["message"]["content"]
+        choice = response["choices"][0]
+        content = choice["message"].get("content")
+        if content is None:
+            reason = choice.get("finish_reason") or "unknown finish reason"
+            raise ValueError(f"OpenAI Chat Completions returned no text: {reason}")
+        return content
