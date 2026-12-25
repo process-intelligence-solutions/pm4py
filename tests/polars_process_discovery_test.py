@@ -143,6 +143,23 @@ class TestPolarsProcessDiscovery(unittest.TestCase):
         declare_model = pm4py.discover_declare(log)
         self.assertIsInstance(declare_model, dict)
 
+    def test_discover_declare_with_custom_timestamp(self):
+        log = pl.LazyFrame(
+            {
+                "Case ID": ["1", "1"],
+                "Activity": ["B", "A"],
+                "Complete Timestamp": ["2020-01-02", "2020-01-01"],
+            }
+        ).with_columns(pl.col("Complete Timestamp").str.to_datetime())
+        model = pm4py.discover_declare(
+            log,
+            allowed_templates={"init"},
+            activity_key="Activity",
+            case_id_key="Case ID",
+            timestamp_key="Complete Timestamp",
+        )
+        self.assertEqual({"init": {"A": {"support": 1, "confidence": 1}}}, model)
+
     def test_discover_powl(self):
         log = self._lazy_log()
         try:
