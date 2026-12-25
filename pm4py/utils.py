@@ -755,6 +755,7 @@ def project_on_event_attribute(
     log: Union[EventLog, pd.DataFrame],
     attribute_key=xes_constants.DEFAULT_NAME_KEY,
     case_id_key=None,
+    timestamp_key: Optional[str] = None,
 ) -> List[List[str]]:
     """
     Projects the event log onto a specified event attribute. The result is a
@@ -783,6 +784,7 @@ def project_on_event_attribute(
     :param log: Event log or Pandas DataFrame.
     :param attribute_key: The attribute to be used for projection.
     :param case_id_key: (Optional) The attribute to be used as case identifier.
+    :param timestamp_key: (Optional) The DataFrame column used to order events within a case. Defaults to "time:timestamp".
     :return: A list of lists containing the projected attribute values for each case.
     :rtype: List[List[str]]
 
@@ -798,7 +800,10 @@ def project_on_event_attribute(
     if check_is_pandas_dataframe(log):
         if is_polars_lazyframe(log):
             check_pandas_dataframe_columns(
-                log, activity_key=attribute_key, case_id_key=case_id_key
+                log,
+                activity_key=attribute_key,
+                case_id_key=case_id_key,
+                timestamp_key=timestamp_key,
             )
 
             import polars as pl  # type: ignore[import-untyped]
@@ -829,9 +834,14 @@ def project_on_event_attribute(
                 schema = lf.collect_schema()
                 column_names = schema.names()
 
+            timestamp_column = (
+                xes_constants.DEFAULT_TIMESTAMP_KEY
+                if timestamp_key is None
+                else timestamp_key
+            )
             sort_columns = [case_column]
-            if xes_constants.DEFAULT_TIMESTAMP_KEY in column_names:
-                sort_columns.append(xes_constants.DEFAULT_TIMESTAMP_KEY)
+            if timestamp_column in column_names:
+                sort_columns.append(timestamp_column)
             if index_column in column_names:
                 sort_columns.append(index_column)
 
@@ -856,12 +866,14 @@ def project_on_event_attribute(
 
             output.extend(aggregated["__pm_attr__"].to_list())
         else:
-            check_pandas_dataframe_columns(log)
+            check_pandas_dataframe_columns(log, timestamp_key=timestamp_key)
             from pm4py.streaming.conversion import from_pandas
 
             parameters = {from_pandas.Parameters.ACTIVITY_KEY: attribute_key}
             if case_id_key is not None:
                 parameters[from_pandas.Parameters.CASE_ID_KEY] = case_id_key
+            if timestamp_key is not None:
+                parameters[from_pandas.Parameters.TIMESTAMP_KEY] = timestamp_key
             it = from_pandas.apply(log, parameters=parameters)
             for trace in it:
                 output.append(

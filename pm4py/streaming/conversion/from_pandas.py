@@ -61,10 +61,15 @@ class PandasDataframeAsIterable(object):
             Parameters.INDEX_KEY, parameters, constants.DEFAULT_INDEX_KEY
         )
 
-        if not (hasattr(dataframe, "attrs") and dataframe.attrs):
-            # dataframe has not been initialized through format_dataframe
+        # Reuse the order from format_dataframe when the case and timestamp keys match.
+        if (
+            dataframe.attrs.get(constants.PARAMETER_CONSTANT_CASEID_KEY)
+            != case_id_key
+            or dataframe.attrs.get(constants.PARAMETER_CONSTANT_TIMESTAMP_KEY)
+            != timestamp_key
+        ):
             dataframe = pandas_utils.insert_index(dataframe, index_key)
-            dataframe.sort_values([case_id_key, timestamp_key, index_key])
+            dataframe = dataframe.sort_values([case_id_key, timestamp_key, index_key])
 
         cases = dataframe[case_id_key].to_numpy()
 

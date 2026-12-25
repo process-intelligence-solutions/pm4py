@@ -34,6 +34,7 @@ import numpy as np
 class Parameters(Enum):
     ACTIVITY_KEY = constants.PARAMETER_CONSTANT_ACTIVITY_KEY
     CASE_ID_KEY = constants.PARAMETER_CONSTANT_CASEID_KEY
+    TIMESTAMP_KEY = constants.PARAMETER_CONSTANT_TIMESTAMP_KEY
     CONSIDERED_ACTIVITIES = "considered_activities"
     MIN_SUPPORT_RATIO = "min_support_ratio"
     MIN_CONFIDENCE_RATIO = "min_confidence_ratio"
@@ -728,6 +729,9 @@ def form_rules_table(
     case_id_key = exec_utils.get_param_value(
         Parameters.CASE_ID_KEY, parameters, constants.CASE_CONCEPT_NAME
     )
+    timestamp_key = exec_utils.get_param_value(
+        Parameters.TIMESTAMP_KEY, parameters, None
+    )
 
     allowed_templates = exec_utils.get_param_value(
         Parameters.ALLOWED_TEMPLATES, parameters, None
@@ -759,7 +763,7 @@ def form_rules_table(
     import pm4py
 
     projected_log = pm4py.project_on_event_attribute(
-        log, activity_key, case_id_key=case_id_key
+        log, activity_key, case_id_key=case_id_key, timestamp_key=timestamp_key
     )
     activities = exec_utils.get_param_value(
         Parameters.CONSIDERED_ACTIVITIES, parameters, None
@@ -942,6 +946,8 @@ def apply(
         Possible parameters of the algorithm, including:
 
         - Parameters.ACTIVITY_KEY
+        - Parameters.CASE_ID_KEY
+        - Parameters.TIMESTAMP_KEY
         - Parameters.CONSIDERED_ACTIVITIES
         - Parameters.MIN_SUPPORT_RATIO
         - Parameters.MIN_CONFIDENCE_RATIO
