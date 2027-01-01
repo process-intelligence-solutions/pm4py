@@ -5,11 +5,13 @@ import tempfile
 import types
 import unittest
 from datetime import datetime, timedelta, timezone
+from pathlib import Path
 from unittest import mock
 
 import pandas as pd
 
 import pm4py
+from examples.llm import openai_stt_tss
 from pm4py import llm
 from pm4py.algo.querying.llm.connectors import anthropic, google, openai
 
@@ -47,6 +49,113 @@ class LlmCoverageTest(unittest.TestCase):
                 {"case:concept:name": "2", "concept:name": "C", "time:timestamp": base + timedelta(hours=1, minutes=4), "resource": "r3", "cost": 4.0},
             ]
         )
+
+    def test_speech_example_transcribes_files_and_recordings(self):
+        client = mock.Mock()
+        transcribe = client.audio.transcriptions.create
+        transcribe.return_value.text = "transcribed"
+        sdk = types.SimpleNamespace(
+            OpenAI=mock.Mock(return_value=contextlib.nullcontext(client))
+        )
+        with (
+            mock.patch.dict(sys.modules, {"openai": sdk}),
+            mock.patch.object(
+                openai_stt_tss, "_record_mp3", return_value=b"recording"
+            ) as record,
+            tempfile.TemporaryDirectory() as directory,
+        ):
+            path = Path(directory) / "input.wav"
+            path.write_bytes(b"audio")
+            self.assertEqual("transcribed", openai_stt_tss.speech_to_text(str(path)))
+            transcribe.assert_called_once_with(
+                model=openai_stt_tss.constants.OPENAI_DEFAULT_STT_MODEL, file=path
+            )
+            record.assert_not_called()
+
+            transcribe.reset_mock()
+            self.assertEqual(
+                "transcribed",
+                openai_stt_tss.speech_to_text(
+                    parameters={
+                        "openai_model": "transcription-override",
+                        "recording_duration": 3,
+                    }
+                ),
+            )
+            record.assert_called_once_with(3)
+            transcribe.assert_called_once_with(
+                model="transcription-override",
+                file=("recording.mp3", b"recording", "audio/mpeg"),
+            )
+
+    def test_speech_example_uses_realtime_for_synthesis(self):
+        client = mock.Mock()
+        connection = mock.Mock()
+        client.realtime.connect.return_value = contextlib.nullcontext(connection)
+        sdk = types.SimpleNamespace(
+            OpenAI=mock.Mock(return_value=contextlib.nullcontext(client))
+        )
+        audio_events = [
+            types.SimpleNamespace(type="response.output_audio.delta", delta="AQI="),
+            types.SimpleNamespace(type="response.output_audio.delta", delta="AwQ="),
+        ]
+        completed = types.SimpleNamespace(
+            type="response.done", response=types.SimpleNamespace(status="completed")
+        )
+        with (
+            mock.patch.dict(sys.modules, {"openai": sdk}),
+            mock.patch.object(
+                openai_stt_tss.constants,
+                "OPENAI_DEFAULT_TTS_MODEL",
+                "gpt-realtime-2.1-mini",
+            ),
+            mock.patch.object(
+                openai_stt_tss, "_pcm_to_mp3", return_value=b"mp3"
+            ) as encode,
+        ):
+            connection.recv.side_effect = [*audio_events, completed]
+            output = Path(
+                openai_stt_tss.text_to_speech(
+                    "Read this aloud.",
+                    {"play_sound": False, "voice": "marin", "max_len": 9},
+                )
+            )
+            self.addCleanup(output.unlink)
+            self.assertEqual(".mp3", output.suffix)
+            self.assertEqual(b"mp3", output.read_bytes())
+            client.realtime.connect.assert_called_once_with(
+                model="gpt-realtime-2.1-mini"
+            )
+            client.audio.speech.create.assert_not_called()
+            response = connection.response.create.call_args.kwargs["response"]
+            self.assertEqual("marin", response["audio"]["output"]["voice"])
+            self.assertEqual("Read this", response["input"][0]["content"][0]["text"])
+            encode.assert_called_once_with(b"\x01\x02\x03\x04", 24000)
+
+            encode.reset_mock()
+            connection.recv.side_effect = [
+                audio_events[0],
+                types.SimpleNamespace(
+                    type="response.done",
+                    response=types.SimpleNamespace(status="incomplete"),
+                ),
+            ]
+            with self.assertRaisesRegex(RuntimeError, "incomplete"):
+                openai_stt_tss.text_to_speech("Read this aloud.", {"play_sound": False})
+            encode.assert_not_called()
+
+            client.audio.speech.create.return_value.content = b"legacy mp3"
+            output = Path(
+                openai_stt_tss.text_to_speech(
+                    "Read this aloud.",
+                    {"play_sound": False, "openai_model": "tts-1", "voice": "alloy"},
+                )
+            )
+            self.addCleanup(output.unlink)
+            self.assertEqual(b"legacy mp3", output.read_bytes())
+            client.audio.speech.create.assert_called_once_with(
+                model="tts-1", voice="alloy", input="Read this aloud.", response_format="mp3"
+            )
 
     def test_openai_connector_chat_responses_images_and_errors(self):
         with tempfile.NamedTemporaryFile(suffix=".png") as image:

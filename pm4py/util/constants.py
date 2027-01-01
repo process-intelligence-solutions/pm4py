@@ -190,10 +190,10 @@ GOOGLE_DEFAULT_MODEL = get_param_from_env(
     "PM4PY_GOOGLE_DEFAULT_MODEL", "gemini-helium"
 )
 OPENAI_DEFAULT_STT_MODEL = get_param_from_env(
-    "PM4PY_OPENAI_DEFAULT_STT_MODEL", "whisper-1"
+    "PM4PY_OPENAI_DEFAULT_STT_MODEL", "gpt-transcribe"
 )
 OPENAI_DEFAULT_TTS_MODEL = get_param_from_env(
-    "PM4PY_OPENAI_DEFAULT_TTS_MODEL", "tts-1"
+    "PM4PY_OPENAI_DEFAULT_TTS_MODEL", "gpt-realtime-2.1-mini"
 )
 OPENAI_DEFAULT_TTS_VOICE = get_param_from_env(
     "PM4PY_OPENAI_DEFAULT_TTS_VOICE", "alloy"
