@@ -1,5 +1,5 @@
 __name__ = "pm4py"
-__version__ = "2.7.23.18"
+__version__ = "2.7.23.19"
 VERSION = __version__
 __doc__ = "Process mining for Python"
 __author__ = "Process Intelligence Solutions (PIS)"
