@@ -114,20 +114,39 @@ def discover_dfg(log: Union[UCL, MCL], index: int = 0) -> DFG:
 
 
 def discover_dfg_uvcl(log: UVCL) -> DFG:
+    """
+    Discovers the directly-follows graph of a variant-compressed log.
+
+    The log is traversed once: the edges are counted in the order in which
+    they are first seen, and the start and end activities are inserted in
+    the sorted order of the alphabet, as before. The previous version
+    traversed every variant once per activity of the alphabet to find the
+    start and end activities, and updated the counters through a temporary
+    dictionary per edge occurrence. The inductive miner calls this function
+    for every sub-log it projects, so on logs with many variants it
+    dominated the discovery time.
+
+    :param log: variant-compressed log (a ``Counter`` of trace tuples)
+    :rtype: ``DFG``
+    """
+    graph = {}
+    starts = {}
+    ends = {}
+    for trace, count in log.items():
+        if not trace:
+            continue
+        for i in range(len(trace) - 1):
+            edge = (trace[i], trace[i + 1])
+            graph[edge] = graph.get(edge, 0) + count
+        starts[trace[0]] = starts.get(trace[0], 0) + count
+        ends[trace[-1]] = ends.get(trace[-1], 0) + count
     dfg = DFG()
-    [
-        dfg.graph.update({(t[i], t[i + 1]): log[t]})
-        for t in log
-        for i in range(0, len(t) - 1)
-        if len(t)
-    ]
+    dfg.graph.update(graph)
     for a in get_alphabet(log):
-        for t in log:
-            if len(t) > 0:
-                if t[0] == a:
-                    dfg.start_activities.update({a: log[t]})
-                if t[len(t) - 1] == a:
-                    dfg.end_activities.update({a: log[t]})
+        if a in starts:
+            dfg.start_activities[a] = starts[a]
+        if a in ends:
+            dfg.end_activities[a] = ends[a]
     return dfg
 
 
