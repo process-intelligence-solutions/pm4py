@@ -1,13 +1,22 @@
-from enum import Enum
-from typing import Optional, Dict, Any
-from pm4py.util import exec_utils, constants
-from tempfile import NamedTemporaryFile
-import pm4py
-import os
-import sys
-import subprocess
+"""Run a spoken process-mining query.
+
+Install `openai[realtime]`, `requests`, PyAudio, and FFmpeg to run the example.
+Set `PM4PY_OPENAI_API_KEY` or `OPENAI_API_KEY` before running it.
+"""
+
+import base64
 import importlib.util
-import pandas
+import os
+import shutil
+import subprocess
+import sys
+from enum import Enum
+from pathlib import Path
+from tempfile import NamedTemporaryFile
+from typing import Any
+
+import pm4py
+from pm4py.util import constants, exec_utils
 
 
 class Parameters(Enum):
@@ -20,207 +29,225 @@ class Parameters(Enum):
 
 
 def check_ffmpeg_installed():
+    return shutil.which("ffmpeg") is not None
+
+
+def _pcm_to_mp3(pcm: bytes | bytearray, sample_rate: int) -> bytes:
+    return subprocess.run(
+        [
+            "ffmpeg",
+            "-hide_banner",
+            "-loglevel",
+            "error",
+            "-f",
+            "s16le",
+            "-ar",
+            str(sample_rate),
+            "-ac",
+            "1",
+            "-i",
+            "pipe:0",
+            "-f",
+            "mp3",
+            "pipe:1",
+        ],
+        input=pcm,
+        stdout=subprocess.PIPE,
+        check=True,
+    ).stdout
+
+
+def _record_mp3(recording_duration: int) -> bytes:
+    import pyaudio
+
+    sample_rate = 44100
+    chunk_size = 1024
+    audio = pyaudio.PyAudio()
     try:
-        # Try to execute "ffmpeg -version" command and capture its output
-        result = subprocess.run(["ffmpeg", "-version"], stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, check=True)
-        # If the command was executed successfully, ffmpeg is installed
-        return True
-    except:
-        # If the command execution leads to an error, ffmpeg is not installed
-        return False
-
-
-def speech_to_text(sound_file_path: Optional[str] = None, parameters: Optional[Dict[Any, Any]] = None) -> str:
-    """
-    Uses an OpenAI speech-to-text model
-
-    Parameters
-    ------------------
-    sound_file_path
-        If provided, path to a .mp3 file containing the voice to be transcribed as text. If not, a recording of the specified duration is started, and provided to the model.
-    parameters
-        Parameters of the method, including:
-        - Parameters.API_KEY => the API key to be used
-        - Parameters.MODEL => the speech-to-text model to be used (default: whisper-1)
-        - Parameters.RECORDING_DURATION => the duration of the voice recording
-
-    Returns
-    -------------------
-    text
-        Transcription as text of the sound
-    """
-    if parameters is None:
-        parameters = {}
-
-    api_key = exec_utils.get_param_value(Parameters.API_KEY, parameters, constants.OPENAI_API_KEY)
-    model = exec_utils.get_param_value(Parameters.MODEL, parameters, constants.OPENAI_DEFAULT_STT_MODEL)
-    recording_duration: int = exec_utils.get_param_value(Parameters.RECORDING_DURATION, parameters, 10)
-
-    if sound_file_path is None:
-        import pyaudio
-        from pydub import AudioSegment
-        import wave
-
-        # Audio recording parameters
-        FORMAT = pyaudio.paInt16
-        CHANNELS: int = 1
-        RATE: int = 44100
-        CHUNK: int = 1024
-        RECORD_SECONDS: int = recording_duration
-
-        F = NamedTemporaryFile(suffix=".wav")
-        WAVE_OUTPUT_FILENAME = F.name
-        F.close()
-
-        F = NamedTemporaryFile(suffix=".mp3")
-        sound_file_path = F.name
-        F.close()
-
-        audio = pyaudio.PyAudio()
-
-        # Start recording
-        stream = audio.open(format=FORMAT, channels=CHANNELS,
-                            rate=RATE, input=True,
-                            frames_per_buffer=CHUNK)
-        print("Recording...")
-
-        frames = []
-
-        for i in range(0, int(RATE / CHUNK * RECORD_SECONDS)):
-            data = stream.read(CHUNK)
-            frames.append(data)
-
-        print("Finished recording.")
-
-        # Stop recording
-        stream.stop_stream()
-        stream.close()
+        stream = audio.open(
+            format=pyaudio.paInt16,
+            channels=1,
+            rate=sample_rate,
+            input=True,
+            frames_per_buffer=chunk_size,
+        )
+        try:
+            print("Recording...")
+            frames = [
+                stream.read(chunk_size)
+                for _ in range(int(sample_rate / chunk_size * recording_duration))
+            ]
+            print("Finished recording.")
+        finally:
+            stream.close()
+    finally:
         audio.terminate()
 
-        # Save the recorded data as a WAV file
-        wf = wave.open(WAVE_OUTPUT_FILENAME, 'wb')
-        wf.setnchannels(CHANNELS)
-        wf.setsampwidth(audio.get_sample_size(FORMAT))
-        wf.setframerate(RATE)
-        wf.writeframes(b''.join(frames))
-        wf.close()
-
-        sound = AudioSegment.from_wav(WAVE_OUTPUT_FILENAME)
-        sound.export(sound_file_path, format="mp3")
-
-    if sound_file_path is not None:
-        from openai import OpenAI
-
-        client = OpenAI(api_key=api_key)
-
-        transcript = client.audio.transcriptions.create(
-            model=model,
-            file=open(sound_file_path, "rb")
-        )
-
-        return transcript.text
+    return _pcm_to_mp3(b"".join(frames), sample_rate)
 
 
-def text_to_speech(stri: str, parameters: Optional[Dict[Any, Any]] = None) -> str:
+def speech_to_text(
+    sound_file_path: str | None = None,
+    parameters: dict[Any, Any] | None = None,
+) -> str:
+    """Transcribe an audio file or record from the microphone and transcribe it.
+
+    Parameters can override the API key, the model (gpt-transcribe by default),
+    and the microphone recording duration (10 seconds by default).
     """
-    Uses an OpenAI text-to-speech model
-
-    Parameters
-    ---------------
-    stri
-        String that needs to be translated to voice
-    parameters
-        Parameters of the algorithm, including:
-        - Parameters.API_KEY => the API key of OpenAI to be used
-        - Parameters.MODEL => the TTS model of OpenAI to be used (default: tts-1)
-        - Parameters.VOICE => the voice of the TTS model to be used (default: alloy)
-        - Parameters.PLAY_SOUND => boolean that determines if the voice should be played
-
-    Returns
-    ---------------
-    stru
-        Path to the .mp3 file obtained after the transcription
-    """
-    if parameters is None:
-        parameters = {}
-
-    api_key = exec_utils.get_param_value(Parameters.API_KEY, parameters, constants.OPENAI_API_KEY)
-    model = exec_utils.get_param_value(Parameters.MODEL, parameters, constants.OPENAI_DEFAULT_TTS_MODEL)
-    voice = exec_utils.get_param_value(Parameters.VOICE, parameters, constants.OPENAI_DEFAULT_TTS_VOICE)
-    max_len: int = exec_utils.get_param_value(Parameters.MAX_LEN, parameters, 4096)
-    play_sound: bool = exec_utils.get_param_value(Parameters.PLAY_SOUND, parameters, True)
-
-    F = NamedTemporaryFile(suffix=".mp3")
-    speech_file_path = F.name
-    F.close()
-
     from openai import OpenAI
 
-    client = OpenAI(api_key=api_key)
-
-    if len(stri) > max_len:
-        # TTS limit
-        stri = stri[:max_len]
-
-    response = client.audio.speech.create(
-        model=model,
-        voice=voice,
-        input=stri
+    parameters = {} if parameters is None else parameters
+    api_key = exec_utils.get_param_value(
+        Parameters.API_KEY, parameters, constants.OPENAI_API_KEY
+    )
+    model = exec_utils.get_param_value(
+        Parameters.MODEL, parameters, constants.OPENAI_DEFAULT_STT_MODEL
+    )
+    recording_duration = exec_utils.get_param_value(
+        Parameters.RECORDING_DURATION, parameters, 10
     )
 
-    response.stream_to_file(speech_file_path)
+    if sound_file_path is None:
+        audio_file = ("recording.mp3", _record_mp3(recording_duration), "audio/mpeg")
+    else:
+        audio_file = Path(sound_file_path)
+
+    with OpenAI(api_key=api_key) as client:
+        return client.audio.transcriptions.create(model=model, file=audio_file).text
+
+
+def _realtime_speech(client, text: str, model: str, voice: str) -> bytes:
+    sample_rate = 24000
+    pcm = bytearray()
+
+    with client.realtime.connect(model=model) as connection:
+        connection.response.create(
+            response={
+                "output_modalities": ["audio"],
+                "audio": {
+                    "output": {
+                        "format": {"type": "audio/pcm", "rate": sample_rate},
+                        "voice": voice,
+                    }
+                },
+                "instructions": "Read the supplied text aloud exactly as written.",
+                "input": [
+                    {
+                        "type": "message",
+                        "role": "user",
+                        "content": [{"type": "input_text", "text": text}],
+                    }
+                ],
+            }
+        )
+
+        while True:
+            event = connection.recv()
+            if event.type == "response.output_audio.delta":
+                pcm.extend(base64.b64decode(event.delta))
+            elif event.type == "error":
+                raise RuntimeError(event.error.message)
+            elif event.type == "response.done":
+                if event.response.status != "completed":
+                    raise RuntimeError(
+                        f"Speech generation ended with status {event.response.status}."
+                    )
+                break
+
+    if not pcm or len(pcm) % 2:
+        raise RuntimeError("The response did not contain complete PCM audio.")
+
+    return _pcm_to_mp3(pcm, sample_rate)
+
+
+def text_to_speech(stri: str, parameters: dict[Any, Any] | None = None) -> str:
+    """Generate an MP3 and return its path. Playback is enabled by default.
+
+    Parameters can override the API key, model, voice, playback, and input
+    length limit. The defaults are gpt-realtime-2.1-mini, alloy, and 4096
+    characters. Realtime models require the SDK's realtime extra and FFmpeg.
+    """
+    from openai import OpenAI
+
+    parameters = {} if parameters is None else parameters
+    api_key = exec_utils.get_param_value(
+        Parameters.API_KEY, parameters, constants.OPENAI_API_KEY
+    )
+    model = exec_utils.get_param_value(
+        Parameters.MODEL, parameters, constants.OPENAI_DEFAULT_TTS_MODEL
+    )
+    voice = exec_utils.get_param_value(
+        Parameters.VOICE, parameters, constants.OPENAI_DEFAULT_TTS_VOICE
+    )
+    max_len = exec_utils.get_param_value(Parameters.MAX_LEN, parameters, 4096)
+    play_sound = exec_utils.get_param_value(Parameters.PLAY_SOUND, parameters, True)
+
+    if len(stri) > max_len:
+        stri = stri[:max_len]
+
+    with OpenAI(api_key=api_key) as client:
+        if model.startswith("gpt-realtime"):
+            audio = _realtime_speech(client, stri, model, voice)
+        else:
+            audio = client.audio.speech.create(
+                model=model, voice=voice, input=stri, response_format="mp3"
+            ).content
+
+    with NamedTemporaryFile(suffix=".mp3", delete=False) as speech_file:
+        speech_file.write(audio)
+        speech_file_path = speech_file.name
 
     if play_sound:
         if importlib.util.find_spec("pygame"):
-            # if the user installed pygame, use that to seamlessy play the .mp3 file
             import pygame
 
             pygame.mixer.init()
             pygame.mixer.music.load(speech_file_path)
             pygame.mixer.music.play()
+            clock = pygame.time.Clock()
 
             while pygame.mixer.music.get_busy():
-                pygame.time.Clock().tick(10)
-        else:
-            # calls the system .mp3 opener
-            if sys.platform.startswith('darwin'):
-                subprocess.call(('open', speech_file_path))
-            elif os.name == 'nt':  # For Windows
-                os.startfile(speech_file_path)
-            elif os.name == 'posix':  # For Linux, Mac, etc.
-                subprocess.call(('xdg-open', speech_file_path))
+                clock.tick(10)
+        elif sys.platform == "darwin":
+            subprocess.call(("open", speech_file_path))
+        elif os.name == "nt":
+            os.startfile(speech_file_path)
+        elif os.name == "posix":
+            subprocess.call(("xdg-open", speech_file_path))
 
     return speech_file_path
 
 
 if __name__ == "__main__":
     if not check_ffmpeg_installed():
-        raise Exception("install ffmpeg and add it to the environment variables!")
+        raise SystemExit("Install FFmpeg and add it to PATH.")
 
-    if not importlib.util.find_spec("pydub") or not importlib.util.find_spec("pyaudio"):
-        raise Exception("install pydub and pyaudio using pip!")
+    if not importlib.util.find_spec("pyaudio"):
+        raise SystemExit("Install PyAudio to record from the microphone.")
 
-    api_key: str = "sk-"
+    api_key = constants.OPENAI_API_KEY or os.getenv("OPENAI_API_KEY")
+    if not api_key:
+        raise SystemExit("Set PM4PY_OPENAI_API_KEY or OPENAI_API_KEY.")
 
-    log: pandas.DataFrame = pm4py.read_xes("../../tests/compressed_input_data/15_bpic2020_permit_log_1t_per_variant.xes.gz")
-    var_abstr: str = pm4py.llm.abstract_variants(log)
+    log_path = (
+        Path(__file__).resolve().parents[2]
+        / "tests/compressed_input_data/15_bpic2020_permit_log_1t_per_variant.xes.gz"
+    )
+    log = pm4py.read_xes(str(log_path))
+    var_abstr = pm4py.llm.abstract_variants(log)
+    parameters = {Parameters.API_KEY: api_key, Parameters.RECORDING_DURATION: 6}
 
-    parameters = {}
+    print("Please say your question:")
+    user_inquiry = speech_to_text(parameters=parameters)
+    print("This is your question:", user_inquiry)
 
-    parameters["api_key"] = api_key # OpenAI key
-    parameters["recording_duration"] = 6  # 6 seconds recording duration
-
-    print("Please insert your inquiry:")
-    user_inquiry = speech_to_text(None, parameters=parameters)
-    print("This is your inquiry:", user_inquiry)
-
-    print("Now your inquiry is vocalized before execution:")
+    print(
+        "The example reads the question and answer aloud using an AI-generated voice."
+    )
     text_to_speech(user_inquiry, parameters=parameters)
 
-    prompt: str = var_abstr + "\n\n" + user_inquiry
-
-    response: str = pm4py.llm.openai_query(prompt, api_key=api_key)
+    prompt = var_abstr + "\n\n" + user_inquiry
+    response = pm4py.llm.openai_query(prompt, api_key=api_key)
     print("This is the response of the OpenAI model:", response)
-
-    print("Now the response is vocalized:")
     text_to_speech(response, parameters=parameters)
